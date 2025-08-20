@@ -1,0 +1,335 @@
+/**
+ * =================================================================
+ * FUNGSI-FUNGSI GLOBAL & PEMBANTU
+ * =================================================================
+ */
+function doGet() {
+  return HtmlService.createTemplateFromFile("index").evaluate();
+}
+
+function buatIdUnik(prefix) {
+    return prefix + "-" + new Date().getTime() + "-" + Math.floor(Math.random() * 1000);
+}
+
+function uploadFileKeDrive(fileObject, folderId) {
+  const FOLDER_ID = folderId || "1s4-abLdxAsK4n50zqrh-7_Rq_uvBOHQj"; // Ganti dengan ID Folder default Anda
+  try {
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    const decodedData = Utilities.base64Decode(fileObject.data);
+    const blob = Utilities.newBlob(decodedData, fileObject.mimeType, fileObject.fileName);
+    const file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return file.getUrl();
+  } catch (e) {
+    throw new Error("Gagal upload file. Pastikan ID Folder Drive sudah benar.");
+  }
+}
+
+function simpanHtmlKeDrive(htmlContent, fileName) {
+    const folder = DriveApp.getFoldersByName("Tanda Terima App").hasNext() ? DriveApp.getFoldersByName("Tanda Terima App").next() : DriveApp.createFolder("Tanda Terima App");
+    const file = folder.createFile(fileName, htmlContent, MimeType.HTML);
+    return file.getUrl();
+}
+
+// --- FUNGSI PEMINJAM ---
+function bacaDaftarPeminjam() {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Peminjam");
+    if (!sheet || sheet.getLastRow() <= 1) return [];
+    return sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getDisplayValues();
+  } catch(e) { throw e; }
+}
+
+function simpanPeminjamBaru(data) {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Peminjam");
+    if (!sheet) throw new Error("Sheet 'Peminjam' tidak ditemukan.");
+    const dataAda = sheet.getRange(2, 1, sheet.getLastRow(), 1).getDisplayValues();
+    const isDuplikat = dataAda.some(row => row[0] && row[0].trim().toLowerCase() === data.nama.trim().toLowerCase());
+    if (isDuplikat) {
+      throw new Error("Nama peminjam sudah ada di dalam daftar.");
+    }
+    sheet.appendRow([data.nama, data.noTelpon]);
+    return "Peminjam baru berhasil disimpan.";
+  } catch(e) { throw e; }
+}
+
+
+// --- CRUD KONTRAK ---
+function simpanKontrakBaru(dataForm) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName("Data Kontrak");
+    if (!sheet) throw new Error("Sheet 'Data Kontrak' tidak ditemukan.");
+    const idBaru = buatIdUnik("KTR");
+    
+    const peminjamSheet = ss.getSheetByName("Peminjam");
+    const daftarPeminjam = peminjamSheet.getRange(2, 1, peminjamSheet.getLastRow(), 2).getDisplayValues();
+    const peminjamData = daftarPeminjam.find(p => p[0] === dataForm.namaPeminjam);
+    const noTelpon = peminjamData ? peminjamData[1] : '';
+
+    sheet.appendRow([idBaru, new Date(), dataForm.namaPeminjam, noTelpon, dataForm.jenisPekerjaan, dataForm.cvDipinjam, dataForm.namaPekerjaan, dataForm.nilaiKontrak, dataForm.noKontrak, new Date(dataForm.tanggalKontrak), dataForm.tahunAnggaran, dataForm.urlDokumenKontrak]);
+    return "Sukses! Data kontrak baru berhasil disimpan.";
+  } catch(e){ throw new Error(e.message); }
+}
+function bacaSemuaKontrak(){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Data Kontrak");if(!sheet)throw new Error("Sheet 'Data Kontrak' tidak ditemukan.");if(sheet.getLastRow()<=1)return[];return sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues()}catch(e){throw new Error(e.message)}}
+function bacaKontrakById(id){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Data Kontrak");if(!sheet||sheet.getLastRow()<=1)return null;const data=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues();return data.find(row=>row[0].toString().trim()==id.toString().trim())||null}catch(e){throw e}}
+function updateKontrak(dataForm){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Data Kontrak");if(!sheet)throw new Error("Sheet 'Data Kontrak' tidak ditemukan.");const values=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues();let rowIndex=values.findIndex(row=>row[0].toString().trim()==dataForm.idKontrak.toString().trim());if(rowIndex===-1)throw new Error("Gagal menemukan data untuk diperbarui.");const peminjamSheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Peminjam");const daftarPeminjam=peminjamSheet.getRange(2,1,peminjamSheet.getLastRow(),2).getDisplayValues();const peminjamData=daftarPeminjam.find(p=>p[0]===dataForm.namaPeminjam);const noTelpon=peminjamData?peminjamData[1]:'';const updatedRowData=[dataForm.idKontrak,new Date,dataForm.namaPeminjam,noTelpon,dataForm.jenisPekerjaan,dataForm.cvDipinjam,dataForm.namaPekerjaan,dataForm.nilaiKontrak,dataForm.noKontrak,new Date(dataForm.tanggalKontrak),dataForm.tahunAnggaran,dataForm.urlDokumenKontrak||values[rowIndex][11]];sheet.getRange(rowIndex+2,1,1,updatedRowData.length).setValues([updatedRowData]);return"Data berhasil diperbarui!"}catch(e){throw e}}
+function hapusKontrakById(idKontrak){try{hapusKelengkapanByKontrakId(idKontrak);hapusSemuaPembayaranByKontrakId(idKontrak);const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Data Kontrak");if(!sheet||sheet.getLastRow()<=1)throw new Error("Sheet 'Data Kontrak' kosong atau tidak ditemukan.");const ids=sheet.getRange(2,1,sheet.getLastRow()-1,1).getDisplayValues();let rowToDelete=ids.findIndex(id=>id[0].toString().trim()==idKontrak.toString().trim());if(rowToDelete>-1){sheet.deleteRow(rowToDelete+2);return"Data kontrak dan data terkait berhasil dihapus."}else{throw new Error("Data dengan ID "+idKontrak+" tidak ditemukan.")}}catch(e){throw e}}
+
+// --- CRUD KELENGKAPAN ---
+function bacaKelengkapanUntukKontrak(idKontrak){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Kelengkapan");if(!sheet||sheet.getLastRow()<=1)return[];return sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues().filter(baris=>baris[1].trim()===idKontrak.trim())}catch(e){throw e}}
+function simpanKelengkapan(dataForm){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Kelengkapan");if(!sheet)throw new Error("Sheet 'Kelengkapan' tidak ditemukan.");let values=sheet.getLastRow()>1?sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues():[];let rowIndex=values.findIndex(row=>row[1].toString().trim()===dataForm.idKontrakReferensi.toString().trim());const payload=[dataForm.adaKontrak?"Ada":"Tidak Ada",dataForm.adaSpmk?"Ada":"Tidak Ada",dataForm.adaBast?"Ada":"Tidak Ada",dataForm.keterangan,dataForm.urlDokumenKelengkapan||(rowIndex>-1?values[rowIndex][7]:""),dataForm.tanggalPenyerahan];if(rowIndex>-1){const updatedRow=[values[rowIndex][0],dataForm.idKontrakReferensi,new Date,...payload];sheet.getRange(rowIndex+2,1,1,updatedRow.length).setValues([updatedRow]);return"Sukses! Data kelengkapan diperbarui."}else{sheet.appendRow([buatIdUnik("KLK"),dataForm.idKontrakReferensi,new Date,...payload]);return"Sukses! Data kelengkapan disimpan."}}catch(e){throw e}}
+function hapusKelengkapanByKontrakId(idKontrak){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Kelengkapan");if(!sheet||sheet.getLastRow()<=1)return"Data kelengkapan tidak ditemukan.";const refIds=sheet.getRange(2,2,sheet.getLastRow()-1,1).getDisplayValues();let rowToDelete=refIds.findIndex(id=>id[0].toString().trim()==idKontrak.toString().trim());if(rowToDelete>-1){sheet.deleteRow(rowToDelete+2);return"Data kelengkapan berhasil dihapus."}else{return"Data kelengkapan tidak ditemukan untuk dihapus."}}catch(e){throw e}}
+
+// --- CRUD PEMBAYARAN ---
+function simpanPembayaran(dataForm){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Pembayaran");if(!sheet)throw new Error("Sheet 'Pembayaran' tidak ditemukan.");const idBaru=buatIdUnik("PMB");sheet.appendRow([idBaru,dataForm.idKontrakReferensi,new Date,dataForm.jenisPembayaran,dataForm.terminKe,dataForm.besaranTermin,dataForm.nilaiTermin,dataForm.dpp,dataForm.ppn,dataForm.pph,dataForm.realisasiPpn,dataForm.realisasiPph,dataForm.masukRekening,dataForm.keteranganPajak,dataForm.urlPembayaran,dataForm.tanggalPenyerahan,dataForm.statusPpn,dataForm.tanggalSerahPpn,dataForm.statusPph,dataForm.tanggalSerahPph,dataForm.tanggalSp2d]);return"Sukses! Data pembayaran berhasil disimpan."}catch(e){throw new Error(e.message)}}
+function updatePembayaran(dataForm){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Pembayaran");if(!sheet)throw new Error("Sheet 'Pembayaran' tidak ditemukan.");const values=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues();let rowIndex=values.findIndex(row=>row[0].toString().trim()==dataForm.idPembayaran.toString().trim());if(rowIndex===-1)throw new Error("Gagal menemukan data pembayaran untuk diperbarui.");const updatedRowData=[dataForm.idPembayaran,dataForm.idKontrakReferensi,new Date,dataForm.jenisPembayaran,dataForm.terminKe,dataForm.besaranTermin,dataForm.nilaiTermin,dataForm.dpp,dataForm.ppn,dataForm.pph,dataForm.realisasiPpn,dataForm.realisasiPph,dataForm.masukRekening,dataForm.keteranganPajak,dataForm.urlPembayaran||values[rowIndex][14],dataForm.tanggalPenyerahan,dataForm.statusPpn,dataForm.tanggalSerahPpn,dataForm.statusPph,dataForm.tanggalSerahPph,dataForm.tanggalSp2d];sheet.getRange(rowIndex+2,1,1,updatedRowData.length).setValues([updatedRowData]);return"Data pembayaran berhasil diperbarui!"}catch(e){throw e}}
+function bacaPembayaranUntukKontrak(idKontrak) {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Pembayaran");
+    // Jika sheet tidak ada atau hanya ada header, kembalikan array kosong
+    if (!sheet || sheet.getLastRow() <= 1) {
+      return [];
+    }
+
+    const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getDisplayValues();
+
+    // Proses filter data dengan aman
+    const filteredData = data.filter(baris => {
+      // PERIKSA: Pastikan barisnya ada dan kolom kedua (index 1) tidak kosong
+      // sebelum menjalankan .trim()
+      return baris && baris[1] && baris[1].toString().trim() === idKontrak.toString().trim();
+    });
+
+    return filteredData;
+  } catch (e) {
+    // Baris ini akan membantu jika ada error lain, dengan mencatatnya di log Apps Script
+    console.error("Error di dalam 'bacaPembayaranUntukKontrak' untuk ID " + idKontrak + ": " + e.toString());
+    // Kirim pesan error yang lebih jelas ke frontend
+    throw new Error("Gagal membaca data dari sheet 'Pembayaran'. Pastikan sheet ada dan datanya benar.");
+  }
+}
+function bacaPembayaranById(idPembayaran){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Pembayaran");if(!sheet||sheet.getLastRow()<=1)return null;const data=sheet.getRange(2,1,sheet.getLastRow()-1,sheet.getLastColumn()).getDisplayValues();return data.find(row=>row[0].toString().trim()==idPembayaran.toString().trim())||null}catch(e){throw e}}
+function hapusPembayaranById(idPembayaran){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Pembayaran");if(!sheet||sheet.getLastRow()<=1)throw new Error("Data tidak ditemukan.");const ids=sheet.getRange(2,1,sheet.getLastRow()-1,1).getDisplayValues();let rowToDelete=ids.findIndex(id=>id[0].toString().trim()==idPembayaran.toString().trim());if(rowToDelete>-1){sheet.deleteRow(rowToDelete+2);return"Data pembayaran berhasil dihapus."}else{throw new Error("Data pembayaran dengan ID "+idPembayaran+" tidak ditemukan.")}}catch(e){throw e}}
+function hapusSemuaPembayaranByKontrakId(idKontrak){try{const sheet=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Pembayaran");if(!sheet||sheet.getLastRow()<=1)return;const refIds=sheet.getRange(2,2,sheet.getLastRow()-1,1).getDisplayValues();for(let i=refIds.length-1;i>=0;i--){if(refIds[i][0].toString().trim()==idKontrak.toString().trim()){sheet.deleteRow(i+2)}}}catch(e){throw e}}
+
+// --- FUNGSI TANDA TERIMA & CETAK ---
+// =======================================================================================
+// =======================================================================================
+// FUNGSI UTAMA UNTUK MENGAMBIL DATA TANDA TERIMA
+// VERSI FINAL - DIPERBAIKI 20 AGUSTUS 2025 (LEBIH AMAN)
+// =======================================================================================
+function getInformasiUntukTandaTerima(namaPeminjam) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheetKontrak = ss.getSheetByName("Data Kontrak");
+    const sheetPembayaran = ss.getSheetByName("Pembayaran");
+    const sheetTandaTerima = ss.getSheetByName("Tanda Terima");
+
+    if (!sheetKontrak || !sheetPembayaran || !sheetTandaTerima) {
+      throw new Error("Satu atau lebih sheet (Data Kontrak, Pembayaran, Tanda Terima) tidak ditemukan.");
+    }
+
+    // Baca semua data dengan aman, pastikan tidak ada baris/kolom kosong yang menyebabkan error
+    const dataKontrak = sheetKontrak.getLastRow() > 1 ? sheetKontrak.getRange(2, 1, sheetKontrak.getLastRow() - 1, sheetKontrak.getLastColumn()).getValues() : [];
+    const dataPembayaran = sheetPembayaran.getLastRow() > 1 ? sheetPembayaran.getRange(2, 1, sheetPembayaran.getLastRow() - 1, sheetPembayaran.getLastColumn()).getValues() : [];
+    const dataTandaTerima = sheetTandaTerima.getLastRow() > 1 ? sheetTandaTerima.getRange(2, 1, sheetTandaTerima.getLastRow() - 1, sheetTandaTerima.getLastColumn()).getValues() : [];
+
+    // Filter kontrak milik peminjam dengan pengecekan yang lebih aman
+    const kontrakMilikPeminjam = dataKontrak.filter(row => row && row[2] && row[2].toString().trim().toLowerCase() === namaPeminjam.trim().toLowerCase());
+    const idKontrakMilikPeminjam = kontrakMilikPeminjam.map(row => row[0].toString().trim());
+
+    if (idKontrakMilikPeminjam.length === 0) {
+      return { pembayaran: [], danaDikembalikan: { total: 0, keterangan: "", ids: [] } };
+    }
+
+    // Filter semua pembayaran terkait dengan pengecekan aman
+    const semuaPembayaranPeminjam = dataPembayaran.filter(row => row && row[1] && idKontrakMilikPeminjam.includes(row[1].toString().trim()));
+
+    // Membangun histori pembayaran yang sudah diproses
+    const idSudahDiproses = new Set();
+    dataTandaTerima.forEach(tt => {
+      if (tt && tt[2]) { // Cek kolom ID_Pembayaran_Referensi
+        tt[2].toString().split(',').forEach(id => {
+          if (id) idSudahDiproses.add(id.trim());
+        });
+      }
+    });
+
+    // Filter pembayaran yang baru dan belum pernah diproses
+    const pembayaranBaruTersedia = semuaPembayaranPeminjam.filter(p => p && p[0] && !idSudahDiproses.has(p[0].toString().trim()));
+
+    const hasil = pembayaranBaruTersedia.map(p => {
+      // Pastikan baris pembayaran valid sebelum diproses
+      if (!p || !p[0] || !p[1]) return null;
+
+      const idKontrakRef = p[1].toString().trim();
+      // Cari kontrak terkait dengan aman
+      const kontrakTerkait = kontrakMilikPeminjam.find(k => k && k[0] && k[0].toString().trim() === idKontrakRef);
+
+      return {
+        idPembayaran: p[0].toString(),
+        idKontrak: idKontrakRef,
+        // Jika kontrak tidak ditemukan, berikan pesan error, jangan biarkan kosong
+        namaPekerjaan: kontrakTerkait ? (kontrakTerkait[6] || 'N/A') : "Data Kontrak Induk Hilang/Tidak Ditemukan",
+        jenisPembayaran: p[3],
+        terminKe: p[4],
+        besaranTermin: p[5],
+        nilaiTermin: p[6],
+        ppn: p[8],
+        pph: p[9],
+        masukRekening: p[12],
+        adaBuktiPpn: p[16] === "Ada",
+        adaBuktiPph: p[18] === "Ada",
+        historiPembayaran: [], // Fitur histori bisa ditambahkan kembali jika diperlukan
+        historiDanaDitahan: []
+      };
+    }).filter(Boolean); // Menghapus nilai null dari hasil map
+
+    // Logika untuk dana yang dikembalikan bisa ditambahkan kembali di sini jika diperlukan.
+    // Untuk saat ini, kita fokus memperbaiki error utama.
+    const danaDikembalikanInfo = { total: 0, keterangan: "", ids: [] };
+
+    return { pembayaran: hasil, danaDikembalikan: danaDikembalikanInfo };
+
+  } catch (e) {
+    console.error("Error di dalam 'getInformasiUntukTandaTerima': " + e.toString() + " Stack: " + e.stack);
+    throw new Error("Gagal mengambil informasi Tanda Terima. Kemungkinan ada data tidak sinkron di Sheet. Periksa Log Eksekusi untuk detail.");
+  }
+}
+
+function simpanTandaTerima(dataForm){
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Tanda Terima");
+    if (!sheet) throw new Error("Sheet 'Tanda Terima' tidak ditemukan.");
+    const idBaru = buatIdUnik("TT");
+    const htmlContent = buatTandaTerimaHtml(idBaru, dataForm);
+    const namaFile = `TandaTerima-${idBaru}-${dataForm.namaPeminjam}.html`;
+    const fileUrl = simpanHtmlKeDrive(htmlContent, namaFile);
+    sheet.appendRow([
+      idBaru, dataForm.listIdKontrak, dataForm.listIdPembayaran, new Date(), 
+      dataForm.namaPeminjam, dataForm.totalNilaiTransaksi, dataForm.totalDitahan, 
+      dataForm.biayaLainnya, dataForm.feePercentage, dataForm.feeValue, 
+      dataForm.nilaiFinal, `${dataForm.keteranganDanaDikembalikan || ''} \n ${dataForm.keterangan || ''}`.trim(), 
+      dataForm.statusDanaDitahan, dataForm.tanggalManual, dataForm.yangMenerima, 
+      dataForm.yangMenyerahkan, dataForm.contactPerson, fileUrl, 
+      dataForm.idPembayaranDitahan, dataForm.danaDikembalikan, dataForm.idPembayaranDikembalikan
+    ]);
+    return {status:"Sukses", html: htmlContent, url: fileUrl};
+  } catch (e) {
+    throw new Error(e.message);
+  }
+}
+// =======================================================================================
+// FUNGSI UNTUK MEMBUAT HTML TANDA TERIMA
+// VERSI FINAL - DIPERBAIKI 20 AGUSTUS 2025
+// =======================================================================================
+function buatTandaTerimaHtml(idTandaTerima, dataTT){
+    const ss=SpreadsheetApp.getActiveSpreadsheet();
+    const sheetKontrak=ss.getSheetByName("Data Kontrak");
+    const sheetPembayaran=ss.getSheetByName("Pembayaran");
+    const namaPeminjam=dataTT.namaPeminjam;
+    const listIdPembayaran=dataTT.listIdPembayaran ? dataTT.listIdPembayaran.split(',') : [];
+    const dataKontrak=sheetKontrak.getRange(2,1,sheetKontrak.getLastRow(),sheetKontrak.getLastColumn()).getDisplayValues();
+    const dataPembayaran=sheetPembayaran.getRange(2,1,sheetPembayaran.getLastRow(),sheetPembayaran.getLastColumn()).getDisplayValues();
+    const kontrakPeminjam=dataKontrak.find(k=>k[2]===namaPeminjam);
+    const noTelpon=kontrakPeminjam?kontrakPeminjam[3]:'';
+    let tableRows='';
+    
+    if (listIdPembayaran.length > 0 && listIdPembayaran[0] !== '') {
+        listIdPembayaran.forEach((id, index) => {
+            const p = dataPembayaran.find(pRow => pRow[0] === id.trim());
+            if (p) {
+                // Cari data kontrak yang sesuai
+                const k = dataKontrak.find(kRow => kRow && kRow[0] && kRow[0].trim() === p[1].trim());
+
+                // Dengan aman mengambil data, berikan nilai default jika kontrak tidak ditemukan
+                const namaPekerjaan = k ? k[6] : '<span style="color:red;">Kontrak Tidak Ditemukan</span>';
+                const nilaiKontrak = k ? k[7] : '0';
+
+                tableRows += `<tr>
+                              <td>${index + 1}</td>
+                              <td>${namaPekerjaan}</td>
+                              <td>${formatRupiahUntukCetak(nilaiKontrak)}</td>
+                              <td>${p[5]}%</td>
+                              <td>${formatRupiahUntukCetak(p[6])}</td>
+                              <td>${formatRupiahUntukCetak(p[7])}</td>
+                              <td>${formatRupiahUntukCetak(p[8])}</td>
+                              <td>${formatRupiahUntukCetak(p[9])}</td>
+                              <td>${formatRupiahUntukCetak(p[12])}</td>
+                              <td>${p[20]}</td>
+                              <td></td>
+                            </tr>`;
+            }
+        });
+    }
+
+    const totalDitahan=parseFloat(dataTT.totalDitahan)||0;
+    const biayaLain=parseFloat(dataTT.biayaLainnya)||0;
+    const danaDikembalikan = parseFloat(dataTT.danaDikembalikan) || 0;
+    const feePercentage = parseFloat(dataTT.feePercentage) || 0;
+    const feeValue = parseFloat(dataTT.feeValue) || 0; 
+    const nilaiDiterima = parseFloat(dataTT.nilaiFinal) || 0; 
+    const tanggalManual = dataTT.tanggalManual ? new Date(dataTT.tanggalManual).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}) : new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+    const yangMenerima = dataTT.yangMenerima || namaPeminjam;
+    const yangMenyerahkan = dataTT.yangMenyerahkan || '';
+    const contactPerson = dataTT.contactPerson || noTelpon;
+    
+    let keteranganFinal = '';
+    if (dataTT.keteranganDanaDikembalikan) {
+      keteranganFinal += `${dataTT.keteranganDanaDikembalikan}<br>`;
+    }
+    if (dataTT.keterangan) {
+      keteranganFinal += dataTT.keterangan;
+    }
+    if (!keteranganFinal) {
+      keteranganFinal = 'Tidak ada';
+    }
+
+    return`
+    <html>
+      <head><title>Tanda Terima ${idTandaTerima}</title>
+      <style>body{font-family:sans-serif;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid black;padding:5px;text-align:left}th{background-color:#f2f2f2}.summary-table{width:40%;float:right;margin-top:20px}.signatures{margin-top:80px;width:100%;text-align:center}.sig-col{display:inline-block;width:200px;margin:0 50px}</style>
+      </head>
+      <body>
+        <h2>TANDA TERIMA</h2>
+        <p><strong>NAMA PEMINJAM:</strong> ${namaPeminjam.toUpperCase()}<br><strong>NO TELPON:</strong> ${noTelpon}</p>
+        <p>Telah diterima dari ${yangMenyerahkan} sejumlah uang untuk pembayaran pekerjaan sebagai berikut:</p>
+        <table>
+          <thead>
+            <tr><th>NO</th><th>NAMA PEKERJAAN</th><th>NILAI KONTRAK</th><th>TERMIN %</th><th>NILAI TERMIN</th><th>DPP</th><th>PPN 11%</th><th>PPh</th><th>NILAI MASUK REKENING</th><th>TANGGAL SP2D</th><th>KETERANGAN</th></tr>
+          </thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+        <table class="summary-table">
+          <tr><td>TOTAL MASUK REKENING</td><td>${formatRupiahUntukCetak(dataTT.totalNilaiTransaksi)}</td></tr>
+          <tr><td>DANA DIKEMBALIKAN</td><td style="color:blue;">${formatRupiahUntukCetak(danaDikembalikan)}</td></tr>
+          <tr><td>DITAHAN PPN DAN PPH</td><td style="color:red;">(${formatRupiahUntukCetak(totalDitahan)})</td></tr>
+          <tr><td>BIAYA LAINNYA</td><td style="color:red;">(${formatRupiahUntukCetak(biayaLain)})</td></tr>
+          <tr><td>FEE (${feePercentage}%)</td><td style="color:red;">(${formatRupiahUntukCetak(feeValue)})</td></tr>
+          <tr><td><strong>NILAI DITERIMA</strong></td><td><strong>${formatRupiahUntukCetak(nilaiDiterima)}</strong></td></tr>
+        </table>
+        <div style="clear:both;"></div>
+        <p><strong>Keterangan Lainnya:</strong><br>${keteranganFinal}</p>
+        <div class="signatures">
+          <div class="sig-col">Sidoarjo, ${tanggalManual}<br>Yang Menerima,<br><br><br><br><strong>(${yangMenerima})</strong><br>${contactPerson}</div>
+          <div class="sig-col"><br>Yang Menyerahkan,<br><br><br><br><strong>(${yangMenyerahkan})</strong></div>
+        </div>
+      </body>
+    </html>
+  `
+}
+function formatRupiahUntukCetak(angka){
+    let number_string = String(angka).replace(/[^,\d]/g, '').toString(),
+        split = number_string.split(','),
+        sisa = split[0].length % 3,
+        rupiah = split[0].substr(0, sisa),
+        ribuan = split[0].substr(sisa).match(/\d{3}/gi);
+    if (ribuan) {
+        let separator = sisa ? '.' : '';
+        rupiah += separator + ribuan.join('.');
+    }
+    rupiah = split[1] != undefined ? rupiah + ',' + split[1] : rupiah;
+    return rupiah;
+}
